@@ -83,8 +83,7 @@ const ordreTravailSchema = new mongoose.Schema({
     type: String,
     trim: true,
     sparse: true,
-    unique: true,
-    index: true
+    unique: true
   },
   idempotencyKeyCloture: {
     type: String,
@@ -108,7 +107,7 @@ const ordreTravailSchema = new mongoose.Schema({
 ordreTravailSchema.index({ equipement: 1, statut: 1 });
 ordreTravailSchema.index({ type: 1 });
 ordreTravailSchema.index({ createdAt: -1 });
-// clientRequestId est déjà indexé via la définition du champ (index: true, sparse: true, unique: true)
+// clientRequestId est déjà indexé via unique: true (sparse)
 ordreTravailSchema.index({ organisationId: 1, siteId: 1 });
 
 // Hook pre-save : genere le numero OT au format OT-YYYY-XXXX et recalcule le cout total
