@@ -4,6 +4,7 @@
 jest.mock('../models/OrdreTravail');
 jest.mock('../models/PieceStock');
 jest.mock('../models/Equipement');
+jest.mock('../models/MouvementStock');
 
 const mongoose = require('mongoose');
 const request = require('supertest');
@@ -13,6 +14,7 @@ const cors = require('cors');
 const OrdreTravail = require('../models/OrdreTravail');
 const PieceStock = require('../models/PieceStock');
 const Equipement = require('../models/Equipement');
+const MouvementStock = require('../models/MouvementStock');
 const gmaoRoutes = require('../routes/gmao.routes');
 
 jest.setTimeout(10000);
@@ -75,6 +77,11 @@ beforeEach(() => {
   mongoose.startSession = jest.fn().mockResolvedValue(mockSession);
 
   broadcastMock = jest.fn();
+
+  // Mock du constructeur MouvementStock : new MouvementStock({...}).save({ session })
+  MouvementStock.mockImplementation(() => ({
+    save: jest.fn().mockResolvedValue(undefined)
+  }));
 
   app = express();
   app.set('broadcast', broadcastMock);

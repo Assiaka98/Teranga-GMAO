@@ -4,6 +4,7 @@ const router = express.Router();
 const Equipement = require('../models/Equipement');
 const PieceStock = require('../models/PieceStock');
 const OrdreTravail = require('../models/OrdreTravail');
+const MouvementStock = require('../models/MouvementStock');
 
 const getBroadcast = (req) => req.app.get('broadcast');
 
@@ -143,8 +144,22 @@ router.get('/ordres-travail', async (req, res) => {
 // POST /api/gmao/ordres-travail
 router.post('/ordres-travail', async (req, res) => {
   try {
-    const { equipement, type, ...reste } = req.body;
-    const ot = new OrdreTravail({ equipement, type, ...reste });
+    const { equipement, type, clientRequestId, ...reste } = req.body;
+    const cleIdempotence = req.headers['idempotency-key'] || clientRequestId;
+
+    // Idempotence : une clé déjà traitée renvoie l'OT existant sans en créer un second
+    if (cleIdempotence) {
+      const existant = await OrdreTravail.findOne({ clientRequestId: cleIdempotence });
+      if (existant) {
+        return res.status(200).json({
+          message: 'Ordre de travail déjà existant (idempotence).',
+          ordreTravail: existant,
+          rejoue: true
+        });
+      }
+    }
+
+    const ot = new OrdreTravail({ equipement, type, ...reste, clientRequestId: cleIdempotence });
     await ot.save();
 
     // Si curatif, passer l'équipement en panne
@@ -176,6 +191,23 @@ router.post('/ordres-travail/:id/cloturer', async (req, res) => {
       await session.abortTransaction();
       return res.status(404).json({ message: 'Ordre de travail introuvable.' });
     }
+
+    const cleCloture = req.headers['idempotency-key'] || req.body.clientRequestId;
+
+    // Idempotence de clôture : déjà clôturé avec la même clé → rejeu silencieux
+    // (cleCloture doit être définie pour éviter que undefined === undefined ne soit confondu)
+    if (cleCloture && ot.statut === 'clos' && ot.idempotencyKeyCloture === cleCloture) {
+      await session.abortTransaction();
+      const otDejaCloture = await OrdreTravail.findById(ot._id)
+        .populate('equipement', 'codeQR nom atelier statut')
+        .populate('piecesUtilisees.piece', 'reference designation coutUnitaireFCFA');
+      return res.json({
+        message: 'Clôture déjà effectuée (idempotence).',
+        ordreTravail: otDejaCloture,
+        rejoue: true
+      });
+    }
+
     if (ot.statut === 'clos') {
       await session.abortTransaction();
       return res.status(400).json({ message: 'Cet ordre de travail est déjà clos.' });
@@ -196,6 +228,18 @@ router.post('/ordres-travail/:id/cloturer', async (req, res) => {
       }
       piece.quantiteStock -= utilisation.quantite;
       await piece.save({ session });
+
+      // Journaliser le mouvement de stock (sortie liée à l'OT)
+      const mouvement = new MouvementStock({
+        type: 'sortie_ot',
+        piece: utilisation.piece,
+        quantite: utilisation.quantite,
+        coutUnitaireSnapshotFCFA: utilisation.coutUnitaireSnapshot,
+        ordreTravail: ot._id,
+        clientRequestId: cleCloture || `cloture-${ot._id}`,
+        idempotencyKey: cleCloture || `cloture-${ot._id}-${utilisation.piece}`
+      });
+      await mouvement.save({ session });
     }
 
     // Recalculer le coût total et clôturer
@@ -208,6 +252,7 @@ router.post('/ordres-travail/:id/cloturer', async (req, res) => {
     // Persister les métadonnées de clôture envoyées par l'interface mobile
     ot.actionsRealisees = req.body.actionsRealisees || ot.actionsRealisees;
     ot.technicien = req.body.technicien || ot.technicien;
+    ot.idempotencyKeyCloture = cleCloture;
     await ot.save({ session });
 
     const equipement = await Equipement.findById(ot.equipement).session(session);
