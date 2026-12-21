@@ -38,6 +38,14 @@ const pieceStockSchema = new mongoose.Schema({
   emplacement: {
     type: String,
     trim: true
+  },
+  organisationId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
+  },
+  siteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
   }
 }, {
   timestamps: true
@@ -46,6 +54,7 @@ const pieceStockSchema = new mongoose.Schema({
 // Index
 pieceStockSchema.index({ categorie: 1 });
 pieceStockSchema.index({ quantiteStock: 1, seuilAlerte: 1 });
+pieceStockSchema.index({ organisationId: 1, siteId: 1 });
 
 // Virtuel active sur toJSON : vrai si stock <= seuil d'alerte
 pieceStockSchema.virtual('enAlerteStock').get(function () {

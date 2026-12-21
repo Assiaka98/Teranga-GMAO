@@ -133,6 +133,10 @@ const PIECES = [
   }
 ];
 
+// Organisation et site par défaut du seed (multi-site, champs optionnels)
+const ORGANISATION_ID = new mongoose.Types.ObjectId();
+const SITE_ID = new mongoose.Types.ObjectId();
+
 async function run() {
   const uri = process.env.MONGODB_URI || process.env.MONGO_URI;
   if (!uri) {
@@ -146,7 +150,7 @@ async function run() {
   for (const data of EQUIPEMENTS) {
     const eq = await Equipement.findOneAndUpdate(
       { codeQR: data.codeQR },
-      { $setOnInsert: data },
+      { $setOnInsert: { ...data, organisationId: ORGANISATION_ID, siteId: SITE_ID } },
       { upsert: true, new: true, runValidators: true }
     );
     equipementsByCode[data.codeQR] = eq;
@@ -156,7 +160,7 @@ async function run() {
   for (const data of PIECES) {
     const piece = await PieceStock.findOneAndUpdate(
       { reference: data.reference },
-      { $setOnInsert: data },
+      { $setOnInsert: { ...data, organisationId: ORGANISATION_ID, siteId: SITE_ID } },
       { upsert: true, new: true, runValidators: true }
     );
     piecesByRef[data.reference] = piece;
