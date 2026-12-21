@@ -85,8 +85,17 @@ async function createEquipement() {
   const nom = $('#eq-nom').value.trim();
   const atelier = $('#eq-atelier').value.trim();
   const categorie = $('#eq-categorie').value;
+  const criticite = $('#eq-criticite').value;
+  const seuilMaintenanceHeures = $('#eq-seuilMaintenanceHeures').value.trim();
+  const heuresFonctionnement = $('#eq-heuresFonctionnement').value.trim();
+  const modbusTag = $('#eq-modbusTag').value.trim();
   if (!codeQR || !nom || !atelier) return alert('Veuillez remplir code QR, nom et atelier.');
-  await api('/equipements', { method: 'POST', body: JSON.stringify({ codeQR, nom, atelier, categorie }) });
+  const body = { codeQR, nom, atelier, categorie };
+  if (criticite) body.criticite = criticite;
+  if (seuilMaintenanceHeures) body.seuilMaintenanceHeures = Number(seuilMaintenanceHeures);
+  if (heuresFonctionnement) body.heuresFonctionnement = Number(heuresFonctionnement);
+  if (modbusTag) body.modbusTag = modbusTag;
+  await api('/equipements', { method: 'POST', body: JSON.stringify(body) });
   $('#form-ajouter-eq').reset();
   await loadEquipements();
 }
@@ -128,6 +137,18 @@ async function createOT() {
   await loadOTs();
   await loadEquipements();
   showToast('Nouvel OT créé');
+}
+
+async function prendreEnCharge(otId) {
+  if (!confirm('Prendre en charge cet ordre de travail ?')) return;
+  try {
+    await api(`/ordres-travail/${otId}/prendre-en-charge`, { method: 'PATCH' });
+    await loadOTs();
+    await loadEquipements();
+    showToast('OT pris en charge — équipement en maintenance');
+  } catch (err) {
+    alert('Échec de la prise en charge : ' + err.message);
+  }
 }
 
 async function addOTPiece() {
@@ -237,6 +258,9 @@ function renderOTs() {
         <span class="text-sm text-gray-600">${fmtFCFA(o.coutTotalPiecesFCFA)}</span>
       </div>
       <div class="flex gap-2">
+        ${o.statut === 'ouvert' && o.equipement && o.equipement.statut === 'en_panne'
+          ? `<button onclick="app.prendreEnCharge('${o._id}')" class="flex-1 bg-amber-600 text-white py-2 rounded-lg text-xs font-bold hover:bg-amber-700">Prendre en charge</button>`
+          : ''}
         ${o.statut !== 'clos'
           ? `<button onclick="app.openCloture('${o._id}', '${o.numeroOT}', '${equip}', '${o.type}', ${o.coutTotalPiecesFCFA || 0})" class="flex-1 bg-red-600 text-white py-2 rounded-lg text-xs font-bold hover:bg-red-700">Clôturer</button>`
           : `<button class="flex-1 bg-gray-200 text-gray-500 py-2 rounded-lg text-xs font-bold">Clos</button>`}
@@ -462,8 +486,8 @@ function connectWS() {
 
 function handleWS(msg) {
   const t = msg.type;
-  showToast(t === 'OT_CREE' ? 'Nouvel OT créé' : t === 'OT_CLOTURE' ? 'OT clôturé' : t === 'OT_PREVENTIF_GENERE' ? 'OT préventif généré' : 'Mise à jour');
-  if (t === 'EQUIPEMENT_MISE_A_JOUR' || t === 'OT_PREVENTIF_GENERE') {
+  showToast(t === 'OT_CREE' ? 'Nouvel OT créé' : t === 'OT_CLOTURE' ? 'OT clôturé' : t === 'OT_PRISE_EN_CHARGE' ? 'OT pris en charge' : t === 'OT_PREVENTIF_GENERE' ? 'OT préventif généré' : 'Mise à jour');
+  if (t === 'EQUIPEMENT_MISE_A_JOUR' || t === 'OT_PREVENTIF_GENERE' || t === 'OT_PRISE_EN_CHARGE') {
     loadEquipements();
     loadOTs();
   } else if (t === 'OT_CREE' || t === 'OT_CLOTURE') {
@@ -487,7 +511,7 @@ function showToast(texte) {
 }
 
 // ---------- Init ----------
-window.app = { declarePanne, openCloture, closeCloture, updateOTTotal };
+window.app = { declarePanne, openCloture, closeCloture, updateOTTotal, prendreEnCharge };
 
 document.addEventListener('DOMContentLoaded', async () => {
   setupForms();

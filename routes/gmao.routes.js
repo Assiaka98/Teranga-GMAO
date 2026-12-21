@@ -316,4 +316,40 @@ router.post('/ordres-travail/:id/cloturer', async (req, res) => {
   }
 });
 
+// PATCH /api/gmao/ordres-travail/:id/prendre-en-charge
+router.patch('/ordres-travail/:id/prendre-en-charge', async (req, res) => {
+  try {
+    const ot = await OrdreTravail.findById(req.params.id);
+    if (!ot) {
+      return res.status(404).json({ message: 'Ordre de travail introuvable.' });
+    }
+    if (ot.statut === 'clos') {
+      return res.status(400).json({ message: 'Cet ordre de travail est déjà clos.' });
+    }
+    if (ot.statut === 'en_cours') {
+      return res.status(400).json({ message: 'Cet ordre de travail est déjà en cours.' });
+    }
+
+    ot.statut = 'en_cours';
+    await ot.save();
+
+    const equipement = await Equipement.findById(ot.equipement);
+    if (equipement) {
+      equipement.statut = 'en_maintenance';
+      await equipement.save();
+    }
+
+    const otComplet = await OrdreTravail.findById(ot._id)
+      .populate('equipement', 'codeQR nom atelier statut')
+      .populate('piecesUtilisees.piece', 'reference designation coutUnitaireFCFA');
+
+    const broadcast = getBroadcast(req);
+    if (broadcast) broadcast({ type: 'OT_PRISE_EN_CHARGE', ordreTravail: otComplet });
+
+    res.json({ message: 'Ordre de travail pris en charge.', ordreTravail: otComplet });
+  } catch (erreur) {
+    res.status(500).json({ message: 'Erreur lors de la prise en charge de l\'ordre de travail.', detail: erreur.message });
+  }
+});
+
 module.exports = router;

@@ -49,7 +49,16 @@
             <option value="serre_iot">Serre IoT</option>
             <option value="couveuse">Couveuse</option>
           </select>
-          <button type="submit" class="col-span-1 sm:col-span-1 bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-blue-700">Ajouter</button>
+          <select id="eq-criticite" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="basse">Basse</option>
+            <option value="moyenne" selected>Moyenne</option>
+            <option value="haute">Haute</option>
+            <option value="critique">Critique</option>
+          </select>
+          <input id="eq-seuilMaintenanceHeures" type="number" placeholder="Seuil maintenance (h)" min="0" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <input id="eq-heuresFonctionnement" type="number" placeholder="Heures fonctionnement" min="0" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <input id="eq-modbusTag" type="text" placeholder="Tag Modbus" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <button type="submit" class="col-span-1 sm:col-span-4 bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-blue-700">Ajouter</button>
         </form>
       </div>
 
