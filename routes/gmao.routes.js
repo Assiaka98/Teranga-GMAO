@@ -90,6 +90,40 @@ router.patch('/equipements/:id/telemetrie', async (req, res) => {
   }
 });
 
+// GET /api/gmao/equipements/:id/historique
+router.get('/equipements/:id/historique', async (req, res) => {
+  try {
+    const { debut, fin } = req.query;
+
+    // Filtrage optionnel par organisation/site de l'utilisateur connecte (non bloquant)
+    const filtreOrganisation = {};
+    if (req.utilisateur && req.utilisateur.organisationId) {
+      filtreOrganisation.organisationId = req.utilisateur.organisationId;
+    }
+    if (req.utilisateur && req.utilisateur.siteId) {
+      filtreOrganisation.siteId = req.utilisateur.siteId;
+    }
+
+    const historique = await Equipement.calculerHistorique(req.params.id, {
+      debut: debut ? new Date(debut) : undefined,
+      fin: fin ? new Date(fin) : undefined,
+      organisationId: filtreOrganisation.organisationId || undefined,
+      siteId: filtreOrganisation.siteId || undefined
+    });
+
+    if (!historique) {
+      return res.status(404).json({ message: 'Equipement introuvable.' });
+    }
+
+    res.json(historique);
+  } catch (erreur) {
+    res.status(500).json({
+      message: 'Erreur lors du calcul de l\'historique de l\'equipement.',
+      detail: erreur.message
+    });
+  }
+});
+
 // ===== PIECES =====
 
 // GET /api/gmao/pieces (tri par désignation, enAlerteStock visible via toJSON)
