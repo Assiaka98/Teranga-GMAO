@@ -91,6 +91,14 @@ const ordreTravailSchema = new mongoose.Schema({
     trim: true,
     sparse: true,
     index: true
+  },
+  organisationId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
+  },
+  siteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
   }
 }, {
   timestamps: true
@@ -101,6 +109,7 @@ ordreTravailSchema.index({ equipement: 1, statut: 1 });
 ordreTravailSchema.index({ type: 1 });
 ordreTravailSchema.index({ createdAt: -1 });
 ordreTravailSchema.index({ clientRequestId: 1 }, { sparse: true });
+ordreTravailSchema.index({ organisationId: 1, siteId: 1 });
 
 // Hook pre-save : genere le numero OT au format OT-YYYY-XXXX et recalcule le cout total
 ordreTravailSchema.pre('save', async function () {

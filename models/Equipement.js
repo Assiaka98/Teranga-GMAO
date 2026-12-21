@@ -59,7 +59,15 @@ const equipementSchema = new mongoose.Schema({
   piecesCompatibles: [{
     type: mongoose.Schema.Types.ObjectId,
     ref: 'PieceStock'
-  }]
+  }],
+  organisationId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
+  },
+  siteId: {
+    type: mongoose.Schema.Types.ObjectId,
+    index: true
+  }
 }, {
   timestamps: true
 });
@@ -67,6 +75,7 @@ const equipementSchema = new mongoose.Schema({
 // Index pour performances
 equipementSchema.index({ atelier: 1, statut: 1 });
 equipementSchema.index({ categorie: 1 });
+equipementSchema.index({ organisationId: 1, siteId: 1 });
 
 // Virtuel : indique si une maintenance preventive est due
 equipementSchema.virtual('necessiteMaintenance').get(function () {
