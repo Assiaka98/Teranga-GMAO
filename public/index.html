@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Teranga-GMAO</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>
+    body { font-family: 'Inter', system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
+    .tab-active { color: #2563eb; border-bottom: 4px solid #2563eb; }
+    .toast { transform: translateY(120px); transition: transform 0.35s cubic-bezier(0.16,1,0.3,1); }
+    .toast.show { transform: translateY(0); }
+  </style>
+</head>
+<body class="bg-gray-50 text-gray-900">
+
+  <!-- Header -->
+  <header class="bg-white shadow-sm px-4 py-3 flex items-center justify-between sticky top-0 z-20">
+    <h1 class="text-lg font-bold text-blue-700">Teranga-GMAO</h1>
+    <span id="ws-status" class="text-xs px-2.5 py-1 rounded-full bg-yellow-100 text-yellow-800 border border-yellow-200">WS déconnecté</span>
+  </header>
+
+  <!-- Contenu principal -->
+  <main class="pb-36 pt-2 px-3">
+
+    <!-- ===== ONGLET : ÉQUIPEMENTS ===== -->
+    <section id="tab-equipements" class="tab-panel space-y-4">
+      <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wider mb-1">Équipements</h2>
+      <div class="flex flex-wrap gap-2 mb-3" id="filtres-equipements">
+        <button class="filtre-eq px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold" data-statut="">Tous</button>
+        <button class="filtre-eq px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="operationnel">Opérationnel</button>
+        <button class="filtre-eq px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="en_panne">En panne</button>
+        <button class="filtre-eq px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="en_maintenance">Maintenance</button>
+        <button class="filtre-eq px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="arret">Arrêt</button>
+      </div>
+
+      <div class="bg-white p-3.5 rounded-xl shadow-sm border border-gray-100 mb-3">
+        <h3 class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Ajouter un équipement</h3>
+        <form id="form-ajouter-eq" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <input id="eq-codeQR" type="text" placeholder="Code QR" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <input id="eq-nom" type="text" placeholder="Nom" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <input id="eq-atelier" type="text" placeholder="Atelier" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <select id="eq-categorie" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="machine">Machine</option>
+            <option value="moteur">Moteur</option>
+            <option value="contacteur">Contacteur</option>
+            <option value="automate">Automate</option>
+            <option value="serre_iot">Serre IoT</option>
+            <option value="couveuse">Couveuse</option>
+          </select>
+          <button type="submit" class="col-span-1 sm:col-span-1 bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-blue-700">Ajouter</button>
+        </form>
+      </div>
+
+      <div id="liste-equipements" class="space-y-3"></div>
+      <div id="empty-equipements" class="hidden text-center py-10 text-gray-500 text-sm">Aucun équipement trouvé.</div>
+    </section>
+
+    <!-- ===== ONGLET : ORDRES DE TRAVAIL ===== -->
+    <section id="tab-ots" class="tab-panel hidden space-y-4">
+      <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wider mb-1">Ordres de Travail</h2>
+
+      <!-- Création rapide OT -->
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+        <h3 class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-3">Nouvel OT</h3>
+        <form id="form-creer-ot" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3">
+            <select id="ot-equipement" class="border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required></select>
+            <select id="ot-type" class="border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="curatif">Curatif</option>
+              <option value="preventif">Préventif</option>
+              <option value="conditionnel_iot">Conditionnel IoT</option>
+            </select>
+          </div>
+          <input id="ot-symptome" type="text" placeholder="Symptôme / motif" class="border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <div class="grid grid-cols-2 gap-3">
+            <select id="ot-priorite" class="border border-gray-300 rounded-lg px-3 py-2.5 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+              <option value="basse">Basse</option>
+              <option value="moyenne" selected>Moyenne</option>
+              <option value="haute">Haute</option>
+              <option value="critique">Critique</option>
+            </select>
+            <button type="submit" class="bg-blue-600 text-white px-4 py-2.5 rounded-lg text-sm font-bold hover:bg-blue-700">Créer l'OT</button>
+          </div>
+
+          <!-- Pièces consommées (optionnel à la création) -->
+          <div class="mt-3 pt-3 border-t border-gray-100">
+            <h4 class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Pièces consommées</h4>
+            <div class="grid grid-cols-4 gap-2 mb-2">
+              <select id="ot-piece-select" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"></select>
+              <input id="ot-piece-qty" type="number" placeholder="Qté" min="1" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+              <button type="button" id="ot-piece-add" class="bg-blue-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-blue-700">Ajouter</button>
+            </div>
+            <div id="ot-piece-rows" class="space-y-2"></div>
+            <div class="mt-2 text-right text-sm font-bold">Total : <span id="ot-piece-total" class="text-blue-700">0 FCFA</span></div>
+          </div>
+        </form>
+      </div>
+
+      <div class="flex flex-wrap gap-2 mb-3" id="filtres-ots">
+        <button class="filtre-ot px-3 py-1.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold" data-statut="">Tous</button>
+        <button class="filtre-ot px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="ouvert">Ouvert</button>
+        <button class="filtre-ot px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="en_cours">En cours</button>
+        <button class="filtre-ot px-3 py-1.5 rounded-full bg-white text-gray-600 border border-gray-200 text-xs font-bold" data-statut="clos">Clos</button>
+      </div>
+      <div id="liste-ots" class="space-y-3"></div>
+      <div id="empty-ots" class="hidden text-center py-10 text-gray-500 text-sm">Aucun ordre de travail.</div>
+    </section>
+
+    <!-- ===== ONGLET : STOCK PIÈCES ===== -->
+    <section id="tab-stock" class="tab-panel hidden space-y-4">
+      <h2 class="text-sm font-bold text-gray-700 uppercase tracking-wider mb-1">Stock de Pièces</h2>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-gray-100">
+        <h3 class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-3">Ajouter une pièce</h3>
+        <form id="form-ajouter-piece" class="grid grid-cols-1 sm:grid-cols-4 gap-2">
+          <input id="piece-reference" type="text" placeholder="Référence" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <input id="piece-designation" type="text" placeholder="Désignation" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" required>
+          <select id="piece-categorie" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+            <option value="mecanique">Mécanique</option>
+            <option value="electrique">Électrique</option>
+            <option value="capteur">Capteur</option>
+          </select>
+          <button type="submit" class="bg-green-600 text-white px-3 py-2 rounded-lg text-xs font-bold hover:bg-green-700">Ajouter</button>
+        </form>
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-2 mt-3">
+          <input id="piece-quantite" type="number" placeholder="Quantité" min="0" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <input id="piece-prix" type="number" placeholder="Prix unitaire (FCFA)" min="0" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+          <input id="piece-emplacement" type="text" placeholder="Emplacement" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+        </div>
+      </div>
+      <div id="liste-pieces" class="space-y-3"></div>
+      <div id="empty-pieces" class="hidden text-center py-10 text-gray-500 text-sm">Aucune pièce en stock.</div>
+    </section>
+
+  </main>
+
+  <!-- ===== MODAL : CLÔTURE D'OT ===== -->
+  <div id="modal-cloture" class="fixed inset-0 z-50 hidden">
+    <div class="fixed inset-0 bg-black bg-opacity-60 backdrop-blur-sm" onclick="app.closeCloture()"></div>
+    <div class="fixed bottom-0 left-0 right-0 bg-white rounded-t-3xl p-6 shadow-2xl max-w-md mx-4 mb-6">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-gray-800">Clôturer l'OT</h2>
+        <button onclick="app.closeCloture()" class="text-gray-400 hover:text-gray-600">✕</button>
+      </div>
+      <p class="text-xs text-gray-500 mb-4" id="cloture-numero">OT-....</p>
+
+      <div class="space-y-4">
+        <label class="text-xs font-bold text-gray-600 uppercase tracking-wider">Équipement</label>
+        <p id="cloture-equipement" class="text-sm font-medium text-gray-800"></p>
+
+        <label class="text-xs font-bold text-gray-600 uppercase tracking-wider">Type</label>
+        <p id="cloture-type" class="text-sm font-medium text-gray-800"></p>
+
+        <label class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-1">Actions réalisées</label>
+        <textarea id="cloture-actions" rows="3" class="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none"></textarea>
+
+        <label class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-1">Technicien</label>
+        <input id="cloture-technicien" type="text" placeholder="Nom du technicien" class="border border-gray-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none">
+
+        <div class="border-t pt-4">
+          <label class="text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Pièces consommées</label>
+          <div id="cloture-pieces" class="space-y-2"></div>
+          <div class="mt-3 pt-3 border-t border-gray-100 flex justify-between">
+            <span class="text-sm font-bold text-gray-700">Coût total :</span>
+            <span id="cloture-cout" class="text-lg font-bold text-red-600">0 FCFA</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6 flex gap-3">
+        <button onclick="app.closeCloture()" class="flex-1 py-3 rounded-lg border border-gray-300 text-gray-700 text-sm font-semibold">Annuler</button>
+        <button id="btn-confirmer-cloture" class="flex-1 py-3 rounded-lg bg-red-600 text-white text-sm font-semibold hover:bg-red-700">Clôturer l'OT</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== TOAST ===== -->
+  <div id="toast" class="fixed bottom-24 left-1/2 -translate-x-1/2 bg-gray-900 text-white px-5 py-3.5 rounded-xl shadow-2xl text-sm font-medium toast hidden z-50">
+    Événement temps réel
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
