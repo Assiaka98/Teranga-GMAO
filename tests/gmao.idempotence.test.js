@@ -101,6 +101,30 @@ beforeEach(() => {
 
   broadcastMock = jest.fn();
 
+  // Mock du guard peutPasserEn (le modèle Equipement est automocké)
+  Equipement.STATUTS_EQUIPEMENT = ['operationnel', 'en_panne', 'en_maintenance', 'arret'];
+  Equipement.peutPasserEn = jest.fn((statutActuel, nouveauStatut, contexte) => {
+    const legitimes = {
+      ot_creation_curatif: { operationnel: ['en_panne'] },
+      ot_prise_en_charge: { en_panne: ['en_maintenance'] },
+      ot_cloture: { en_maintenance: ['operationnel'], en_panne: ['operationnel'] },
+    };
+    if (contexte && legitimes[contexte]?.[statutActuel]?.includes(nouveauStatut)) {
+      return { autorise: true };
+    }
+    const interdites = {
+      operationnel: ['en_panne', 'en_maintenance'],
+      en_panne: ['en_maintenance', 'operationnel', 'arret'],
+      en_maintenance: ['en_panne', 'operationnel', 'arret'],
+      arret: ['en_panne', 'en_maintenance'],
+    };
+    if (interdites[statutActuel]?.includes(nouveauStatut)) {
+      return { autorise: false, motif: 'Transition interdite' };
+    }
+    return { autorise: true };
+  });
+  Equipement.verrouillerChangementStatut = Equipement.peutPasserEn;
+
   MouvementStock.mockImplementation(() => ({
     save: jest.fn().mockResolvedValue(undefined)
   }));
