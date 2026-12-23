@@ -45,19 +45,58 @@ router.post('/equipements', async (req, res) => {
 router.patch('/equipements/:id/telemetrie', async (req, res) => {
   try {
     const { heuresFonctionnement, statut } = req.body;
-    const miseAJour = {};
-    if (typeof heuresFonctionnement === 'number') miseAJour.heuresFonctionnement = heuresFonctionnement;
-    if (statut) miseAJour.statut = statut;
 
-    const equipement = await Equipement.findByIdAndUpdate(req.params.id, miseAJour, {
-      new: true,
-      runValidators: true
-    });
+    // 1. Récupérer l'équipement (lecture simple, pas de race condition)
+    const equipement = await Equipement.findById(req.params.id);
     if (!equipement) {
       return res.status(404).json({ message: 'Équipement introuvable.' });
     }
 
-    // Génération auto d'un OT préventif si maintenance due et aucun OT préventif déjà ouvert
+    const miseAJour = {};
+    if (typeof heuresFonctionnement === 'number') miseAJour.heuresFonctionnement = heuresFonctionnement;
+
+    // 2. Garde de transition sur le statut (si présent dans le corps)
+    if (statut) {
+      if (!Equipement.STATUTS_EQUIPEMENT.includes(statut)) {
+        return res.status(400).json({ message: 'Statut invalide.' });
+      }
+      // Idempotence : même statut → pas de changement de statut
+      if (equipement.statut !== statut) {
+        const guard = Equipement.peutPasserEn(equipement.statut, statut);
+        if (!guard.autorise) {
+          return res.status(409).json({
+            message: `Transition de statut non autorisée : ${guard.motif}`
+          });
+        }
+        // arret → operationnel : vérifier qu'aucun OT curatif ouvert/en_cours ne bloque
+        if (statut === 'operationnel' && equipement.statut === 'arret') {
+          const otBloquant = await OrdreTravail.findOne({
+            equipement: equipement._id,
+            type: 'curatif',
+            statut: { $nin: ['clos'] }
+          });
+          if (otBloquant) {
+            return res.status(409).json({
+              message: 'Impossible de remettre en service : un ordre de travail curatif est ouvert ou en cours sur cet équipement.'
+            });
+          }
+        }
+        miseAJour.statut = statut;
+      }
+    }
+
+    // 3. Rien à mettre à jour → broadcast + retour
+    if (Object.keys(miseAJour).length === 0) {
+      const b = getBroadcast(req);
+      if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
+      return res.json(equipement);
+    }
+
+    // 4. Appliquer les modifications + save (atomicité, middlewares)
+    Object.assign(equipement, miseAJour);
+    await equipement.save();
+
+    // 5. Génération auto d'un OT préventif si maintenance due et aucun OT préventif déjà ouvert
     const maintenanceDue = equipement.seuilMaintenanceHeures &&
       (equipement.heuresFonctionnement - equipement.derniereMaintenanceHeures) >= equipement.seuilMaintenanceHeures;
 
@@ -77,16 +116,75 @@ router.patch('/equipements/:id/telemetrie', async (req, res) => {
           origineIoT: { declencheParPasserelle: true }
         });
         await ot.save();
-        const broadcast = getBroadcast(req);
-        if (broadcast) broadcast({ type: 'OT_PREVENTIF_GENERE', ordreTravail: ot });
+        const b = getBroadcast(req);
+        if (b) b({ type: 'OT_PREVENTIF_GENERE', ordreTravail: ot });
       }
     }
 
-    const broadcast = getBroadcast(req);
-    if (broadcast) broadcast({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
+    // 6. Broadcast + réponse
+    const b = getBroadcast(req);
+    if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
     res.json(equipement);
   } catch (erreur) {
     res.status(400).json({ message: 'Erreur lors de la mise à jour télémétrie.', detail: erreur.message });
+  }
+});
+
+// PATCH /api/gmao/equipements/:id/statut — changement de statut gardé par la machine à États
+router.patch('/equipements/:id/statut', async (req, res) => {
+  try {
+    const { statut } = req.body;
+    if (!statut || !Equipement.STATUTS_EQUIPEMENT.includes(statut)) {
+      return res.status(400).json({ message: 'Statut manquant ou invalide.' });
+    }
+
+    // 1. Récupérer l'équipement
+    const equipement = await Equipement.findById(req.params.id);
+    if (!equipement) {
+      return res.status(404).json({ message: 'Équipement introuvable.' });
+    }
+
+    // 2. Idempotence : même statut identique → aucun changement, retour 200
+    if (equipement.statut === statut) {
+      const b = getBroadcast(req);
+      if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
+      return res.json(equipement);
+    }
+
+    // 3. Appliquer le guard de transition
+    const guard = Equipement.peutPasserEn(equipement.statut, statut);
+    if (!guard.autorise) {
+      return res.status(409).json({
+        message: `Transition de statut non autorisée : ${guard.motif}`
+      });
+    }
+
+    // 5. arret → operationnel : vérifier qu'aucun OT curatif ouvert/en_cours ne bloque
+    if (statut === 'operationnel' && equipement.statut === 'arret') {
+      const otBloquant = await OrdreTravail.findOne({
+        equipement: equipement._id,
+        type: 'curatif',
+        statut: { $nin: ['clos'] }
+      });
+      if (otBloquant) {
+        return res.status(409).json({
+          message: 'Impossible de remettre en service : un ordre de travail curatif est ouvert ou en cours sur cet équipement.'
+        });
+      }
+    }
+
+    // 6. Mettre à jour et sauvegarder
+    equipement.statut = statut;
+    await equipement.save();
+
+    // 7. Broadcast EQUIPEMENT_MISE_A_JOUR
+    const b = getBroadcast(req);
+    if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
+
+    // 8. Retour 200 avec l'équipement mis à jour
+    res.json(equipement);
+  } catch (erreur) {
+    res.status(500).json({ message: 'Erreur lors du changement de statut de l\'équipement.', detail: erreur.message });
   }
 });
 
@@ -196,9 +294,23 @@ router.post('/ordres-travail', async (req, res) => {
     const ot = new OrdreTravail({ equipement, type, ...reste, clientRequestId: cleIdempotence });
     await ot.save();
 
-    // Si curatif, passer l'équipement en panne
+    // Si curatif, passer l'équipement en panne (contexte métier légitime via création OT curatif)
+    let equipementMisAJour = null;
     if (type === 'curatif') {
-      await Equipement.findByIdAndUpdate(equipement, { statut: 'en_panne' });
+      const eq = await Equipement.findById(equipement);
+      if (eq) {
+        const guard = Equipement.peutPasserEn(eq.statut, 'en_panne', 'ot_creation_curatif');
+        if (!guard.autorise) {
+          return res.status(409).json({
+            message: `Transition de statut non autorisée : ${guard.motif}`
+          });
+        }
+        eq.statut = 'en_panne';
+        await eq.save();
+        equipementMisAJour = eq;
+        const broadcast = getBroadcast(req);
+        if (broadcast) broadcast({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement: eq });
+      }
     }
 
     const otComplet = await OrdreTravail.findById(ot._id)
@@ -291,11 +403,22 @@ router.post('/ordres-travail/:id/cloturer', async (req, res) => {
 
     const equipement = await Equipement.findById(ot.equipement).session(session);
     if (equipement) {
+      // Transition en_maintenance → operationnel autorisée via clôture OT (contexte métier légitime)
+      const guard = Equipement.peutPasserEn(equipement.statut, 'operationnel', 'ot_cloture');
+      if (!guard.autorise) {
+        await session.abortTransaction();
+        return res.status(409).json({
+          message: `Transition de statut non autorisée : ${guard.motif}`
+        });
+      }
       equipement.statut = 'operationnel';
       if (ot.type === 'preventif') {
         equipement.derniereMaintenanceHeures = equipement.heuresFonctionnement;
       }
       await equipement.save({ session });
+      // Broadcast WS pour changement d'état de l'équipement
+      const b = getBroadcast(req);
+      if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
     }
 
     await session.commitTransaction();
@@ -330,14 +453,26 @@ router.patch('/ordres-travail/:id/prendre-en-charge', async (req, res) => {
       return res.status(400).json({ message: 'Cet ordre de travail est déjà en cours.' });
     }
 
+    const equipement = await Equipement.findById(ot.equipement);
+    if (!equipement) {
+      return res.status(404).json({ message: 'Équipement introuvable.' });
+    }
+
+    // Valider le guard AVANT de muter l'OT (cohérence d'état OT / équipement)
+    const guard = Equipement.peutPasserEn(equipement.statut, 'en_maintenance', 'ot_prise_en_charge');
+    if (!guard.autorise) {
+      return res.status(409).json({
+        message: `Transition de statut non autorisée : ${guard.motif}`
+      });
+    }
+
     ot.statut = 'en_cours';
     await ot.save();
 
-    const equipement = await Equipement.findById(ot.equipement);
-    if (equipement) {
-      equipement.statut = 'en_maintenance';
-      await equipement.save();
-    }
+    equipement.statut = 'en_maintenance';
+    await equipement.save();
+    const b = getBroadcast(req);
+    if (b) b({ type: 'EQUIPEMENT_MISE_A_JOUR', equipement });
 
     const otComplet = await OrdreTravail.findById(ot._id)
       .populate('equipement', 'codeQR nom atelier statut')

@@ -9,6 +9,29 @@ let equipements = [];
 let pieces = [];
 let ots = [];
 let otACoturerId = null;
+let confirmCallback = null;
+
+// ---------- Navigation par onglets ----------
+function setupTabs() {
+  $$('.tab-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const tabId = btn.dataset.tab;
+      // Mise à jour des classes visuelles
+      $$('.tab-btn').forEach((b) => {
+        b.classList.remove('tab-active', 'text-blue-700', 'border-blue-600');
+        b.classList.add('text-gray-600', 'border-transparent');
+        b.setAttribute('aria-selected', 'false');
+      });
+      btn.classList.remove('text-gray-600', 'border-transparent');
+      btn.classList.add('tab-active', 'text-blue-700', 'border-blue-600');
+      btn.setAttribute('aria-selected', 'true');
+      // Afficher le panneau correspondant
+      $$('.tab-panel').forEach((p) => p.classList.add('hidden'));
+      const panel = $(`#${tabId}`);
+      if (panel) panel.classList.remove('hidden');
+    });
+  });
+}
 
 // ---------- Formatage ----------
 function fmtFCFA(n) {
@@ -49,7 +72,15 @@ async function api(path, opts = {}) {
     headers: { 'Content-Type': 'application/json', ...opts.headers },
     ...opts
   });
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  if (!res.ok) {
+    let detail = `HTTP ${res.status}`;
+    try {
+      detail = (await res.json()).message || detail;
+    } catch (e) { /* ignore */ }
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
   return res.json();
 }
 
@@ -60,6 +91,7 @@ async function loadEquipements(filtre = '') {
     if (filtre) u += `?statut=${encodeURIComponent(filtre)}`;
     equipements = await api(u);
     renderEquipements();
+    initEquipementSelect();
   } catch (e) { console.error('loadEquipements', e); }
 }
 
@@ -80,6 +112,44 @@ async function loadOTs(filtre = '') {
   } catch (e) { console.error('loadOTs', e); }
 }
 
+// ---------- Actions sur le statut d'un équipement (PATCH /statut) ----------
+async function arreterEquipement(id) {
+  try {
+    await api(`/equipements/${id}/statut`, {
+      method: 'PATCH',
+      body: JSON.stringify({ statut: 'arret' })
+    });
+    await loadEquipements();
+    await loadOTs();
+    showToast('Équipement arrêté.');
+  } catch (err) {
+    showToast(err.message || 'Échec de l\'arrêt de l\'équipement.');
+  }
+}
+
+async function mettreEnService(id) {
+  try {
+    await api(`/equipements/${id}/statut`, {
+      method: 'PATCH',
+      body: JSON.stringify({ statut: 'operationnel' })
+    });
+    await loadEquipements();
+    await loadOTs();
+    showToast('Équipement remis en service.');
+  } catch (err) {
+    showToast(err.message || 'Échec de la remise en service.');
+  }
+}
+
+async function prendreEnChargeEquipement(equipementId) {
+  const ot = ots.find((o) => String(o.equipement) === String(equipementId) && o.statut === 'ouvert');
+  if (!ot) {
+    showToast('Aucun OT ouvert pour cet équipement.');
+    return;
+  }
+  await prendreEnCharge(ot._id);
+}
+
 async function createEquipement() {
   const codeQR = $('#eq-codeQR').value.trim();
   const nom = $('#eq-nom').value.trim();
@@ -89,26 +159,48 @@ async function createEquipement() {
   const seuilMaintenanceHeures = $('#eq-seuilMaintenanceHeures').value.trim();
   const heuresFonctionnement = $('#eq-heuresFonctionnement').value.trim();
   const modbusTag = $('#eq-modbusTag').value.trim();
-  if (!codeQR || !nom || !atelier) return alert('Veuillez remplir code QR, nom et atelier.');
+  if (!codeQR || !nom || !atelier) {
+    showToast('Veuillez remplir code QR, nom et atelier.');
+    return;
+  }
   const body = { codeQR, nom, atelier, categorie };
   if (criticite) body.criticite = criticite;
   if (seuilMaintenanceHeures) body.seuilMaintenanceHeures = Number(seuilMaintenanceHeures);
   if (heuresFonctionnement) body.heuresFonctionnement = Number(heuresFonctionnement);
   if (modbusTag) body.modbusTag = modbusTag;
-  await api('/equipements', { method: 'POST', body: JSON.stringify(body) });
-  $('#form-ajouter-eq').reset();
-  await loadEquipements();
+  try {
+    await api('/equipements', { method: 'POST', body: JSON.stringify(body) });
+    $('#form-ajouter-eq').reset();
+    await loadEquipements();
+    showToast('Équipement ajouté.');
+  } catch (err) {
+    showToast(err.message || 'Échec de l\'ajout de l\'équipement.');
+  }
 }
 
 async function declarePanne(equipementId) {
-  if (!confirm('Déclarer une panne sur cet équipement ?')) return;
-  await api('/ordres-travail', {
-    method: 'POST',
-    body: JSON.stringify({ equipement: equipementId, type: 'curatif', priorite: 'haute', symptome: 'Panne déclarée depuis l\'interface' })
-  });
-  await loadEquipements();
-  await loadOTs();
-  showToast('OT curatif créé — équipement passé en panne');
+  showConfirm(
+    'Déclarer une panne sur cet équipement ? Ceci créera un ordre de travail curatif et passera l\'équipement en panne.',
+    async () => {
+      hideConfirm();
+      try {
+        await api('/ordres-travail', {
+          method: 'POST',
+          body: JSON.stringify({
+            equipement: equipementId,
+            type: 'curatif',
+            priorite: 'haute',
+            symptome: 'Panne déclarée depuis l\'interface'
+          })
+        });
+        await loadEquipements();
+        await loadOTs();
+        showToast('OT curatif créé — équipement passé en panne');
+      } catch (err) {
+        showToast(err.message || 'Échec de la déclaration de panne.');
+      }
+    }
+  );
 }
 
 async function createOT() {
@@ -116,7 +208,10 @@ async function createOT() {
   const type = $('#ot-type').value;
   const symptome = $('#ot-symptome').value.trim();
   const priorite = $('#ot-priorite').value;
-  if (!equipement || !symptome) return alert('Équipement et symptôme requis.');
+  if (!equipement || !symptome) {
+    showToast('Équipement et symptôme requis.');
+    return;
+  }
 
   const piecesUtilisees = [];
   $$('#ot-piece-rows .ot-piece-row').forEach((row) => {
@@ -127,28 +222,37 @@ async function createOT() {
     });
   });
 
-  await api('/ordres-travail', {
-    method: 'POST',
-    body: JSON.stringify({ equipement, type, symptome, priorite, piecesUtilisees })
-  });
-  $('#form-creer-ot').reset();
-  $('#ot-piece-rows').innerHTML = '';
-  $('#ot-piece-total').textContent = '0 FCFA';
-  await loadOTs();
-  await loadEquipements();
-  showToast('Nouvel OT créé');
+  try {
+    await api('/ordres-travail', {
+      method: 'POST',
+      body: JSON.stringify({ equipement, type, symptome, priorite, piecesUtilisees })
+    });
+    $('#form-creer-ot').reset();
+    $('#ot-piece-rows').innerHTML = '';
+    $('#ot-piece-total').textContent = '0 FCFA';
+    await loadOTs();
+    await loadEquipements();
+    showToast('Nouvel OT créé');
+  } catch (err) {
+    showToast(err.message || 'Échec de la création de l\'OT.');
+  }
 }
 
 async function prendreEnCharge(otId) {
-  if (!confirm('Prendre en charge cet ordre de travail ?')) return;
-  try {
-    await api(`/ordres-travail/${otId}/prendre-en-charge`, { method: 'PATCH' });
-    await loadOTs();
-    await loadEquipements();
-    showToast('OT pris en charge — équipement en maintenance');
-  } catch (err) {
-    alert('Échec de la prise en charge : ' + err.message);
-  }
+  showConfirm(
+    'Prendre en charge cet ordre de travail ? L\'équipement passera en maintenance.',
+    async () => {
+      hideConfirm();
+      try {
+        await api(`/ordres-travail/${otId}/prendre-en-charge`, { method: 'PATCH' });
+        await loadOTs();
+        await loadEquipements();
+        showToast('OT pris en charge — équipement en maintenance');
+      } catch (err) {
+        showToast(err.message || 'Échec de la prise en charge.');
+      }
+    }
+  );
 }
 
 async function addOTPiece() {
@@ -198,6 +302,19 @@ function renderEquipements() {
   liste.forEach((e) => {
     const maintenanceDue = e.seuilMaintenanceHeures &&
       (e.heuresFonctionnement - e.derniereMaintenanceHeures) >= e.seuilMaintenanceHeures;
+    // OT ouvert (non clos) lié à cet équipement, pour conditionner le bouton "Prendre en charge"
+    const otOuvert = ots.some((o) => String(o.equipement) === String(e._id) && o.statut !== 'clos');
+
+    let actionBtn = '';
+    if (e.statut === 'operationnel') {
+      actionBtn = `<button onclick="app.arreterEquipement('${e._id}')" class="w-full bg-gray-700 text-white py-2 rounded-lg text-xs font-bold hover:bg-gray-800">Arrêter l'équipement</button>`;
+    } else if (e.statut === 'en_panne' && otOuvert) {
+      actionBtn = `<button onclick="app.prendreEnChargeEquipement('${e._id}')" class="w-full bg-amber-600 text-white py-2 rounded-lg text-xs font-bold hover:bg-amber-700">Prendre en charge</button>`;
+    } else if (e.statut === 'arret') {
+      actionBtn = `<button onclick="app.mettreEnService('${e._id}')" class="w-full bg-green-600 text-white py-2 rounded-lg text-xs font-bold hover:bg-green-700">Mettre en service</button>`;
+    }
+    // en_maintenance : aucun bouton de changement d'état (seulement clôture OT)
+
     const card = document.createElement('div');
     card.className = 'bg-white p-3.5 rounded-xl shadow-sm border border-gray-100';
     card.innerHTML = `
@@ -215,7 +332,7 @@ function renderEquipements() {
         </div>
         ${maintenanceDue ? '<span class="text-xs bg-red-100 text-red-700 border border-red-200 rounded-full px-2 py-1 font-bold">Maintenance due</span>' : ''}
       </div>
-      <button onclick="app.declarePanne('${e._id}')" class="w-full bg-orange-500 text-white py-2 rounded-lg text-xs font-bold hover:bg-orange-600">Déclarer une panne</button>
+      ${actionBtn}
     `;
     conteneur.appendChild(card);
   });
@@ -322,6 +439,15 @@ function initPieceSelect() {
   });
 }
 
+// Peuplement du select #ot-equipement avec les équipements disponibles
+function initEquipementSelect() {
+  const sel = $('#ot-equipement');
+  sel.innerHTML = '<option value="">Choisir un équipement</option>';
+  equipements.forEach((e) => {
+    sel.innerHTML += `<option value="${e._id}">${e.codeQR} — ${e.nom} (${e.statut})</option>`;
+  });
+}
+
 // ---------- Formulaires ----------
 function setupForms() {
   // Ajout équipement
@@ -341,11 +467,18 @@ function setupForms() {
       coutUnitaireFCFA: Number($('#piece-prix').value || 0),
       emplacement: $('#piece-emplacement').value.trim()
     };
-    if (!body.reference || !body.designation) return alert('Référence et désignation requises.');
-    await api('/pieces', { method: 'POST', body: JSON.stringify(body) });
-    $('#form-ajouter-piece').reset();
-    await loadPieces();
-    showToast('Pièce ajoutée');
+    if (!body.reference || !body.designation) {
+      showToast('Référence et désignation requises.');
+      return;
+    }
+    try {
+      await api('/pieces', { method: 'POST', body: JSON.stringify(body) });
+      $('#form-ajouter-piece').reset();
+      await loadPieces();
+      showToast('Pièce ajoutée');
+    } catch (err) {
+      showToast(err.message || 'Échec de l\'ajout de la pièce.');
+    }
   });
 
   // Ajout pièce à l'OT
@@ -362,9 +495,11 @@ function setupForms() {
     if (!otACoturerId) return;
     const actions = $('#cloture-actions').value.trim();
     const technicien = $('#cloture-technicien').value.trim();
-    if (!actions || !technicien) return alert('Veuillez saisir les actions réalisées et le technicien.');
+    if (!actions || !technicien) {
+      showToast('Veuillez saisir les actions réalisées et le technicien.');
+      return;
+    }
     try {
-      // Envoi des métadonnées de clôture (le serveur met à jour le stock, le coût et clôture)
       await api(`/ordres-travail/${otACoturerId}/cloturer`, {
         method: 'POST',
         body: JSON.stringify({ actionsRealisees: actions, technicien })
@@ -375,7 +510,7 @@ function setupForms() {
       await loadPieces();
       showToast('OT clôturé — stock mis à jour');
     } catch (err) {
-      alert('Échec de la clôture : ' + err.message);
+      showToast(err.message || 'Échec de la clôture.');
     }
   });
 }
@@ -392,7 +527,6 @@ window.openCloture = function (id, numero, equip, type, coutTotal) {
 
   const conteneur = $('#cloture-pieces');
   conteneur.innerHTML = '';
-  // Lookup des pièces consommées depuis l'OT en mémoire (évite l'injection HTML fragile)
   const ot = ots.find((o) => o._id === id);
   const liste = ot && ot.piecesUtilisees ? ot.piecesUtilisees : [];
   if (liste.length === 0) {
@@ -421,6 +555,27 @@ window.closeCloture = function () {
   $('#modal-cloture').classList.add('hidden');
   otACoturerId = null;
 };
+
+// ---------- Confirmation modal (remplace confirm()) ----------
+window.showConfirm = function (message, onConfirm) {
+  $('#confirm-message').textContent = message;
+  confirmCallback = onConfirm;
+  $('#modal-confirm').classList.remove('hidden');
+};
+
+window.hideConfirm = function () {
+  $('#modal-confirm').classList.add('hidden');
+  confirmCallback = null;
+};
+
+$('#btn-confirmer-action')?.addEventListener('click', () => {
+  if (confirmCallback) {
+    const cb = confirmCallback;
+    confirmCallback = null;
+    hideConfirm();
+    cb();
+  }
+});
 
 // ---------- Filtres ----------
 function setupFiltres() {
@@ -511,11 +666,23 @@ function showToast(texte) {
 }
 
 // ---------- Init ----------
-window.app = { declarePanne, openCloture, closeCloture, updateOTTotal, prendreEnCharge };
+window.app = {
+  declarePanne,
+  prendreEnCharge,
+  prendreEnChargeEquipement,
+  arreterEquipement,
+  mettreEnService,
+  openCloture,
+  closeCloture,
+  updateOTTotal,
+  showConfirm,
+  hideConfirm
+};
 
 document.addEventListener('DOMContentLoaded', async () => {
   setupForms();
   setupFiltres();
+  setupTabs();
   connectWS();
   await loadEquipements();
   await loadPieces();

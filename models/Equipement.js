@@ -203,7 +203,127 @@ equipementSchema.statics.calculerHistorique = async function (
   };
 };
 
-equipementSchema.set('toJSON', { virtuals: true });
-equipementSchema.set('toObject', { virtuals: true });
+  // ===== GUARDS DE TRANSITION DE STATUT (machine à États) =====
+  // Exporté pour réutilisation dans les routes (single source of truth)
+  const STATUTS_EQUIPEMENT = ['operationnel', 'en_panne', 'en_maintenance', 'arret'];
 
-module.exports = mongoose.model('Equipement', equipementSchema);
+  // Contexte métier légitime pour certaines transitions interdites par défaut
+  const CONTEXTES_LEGITIMES = {
+    'ot_creation_curatif': {
+      operationnel: ['en_panne'],
+    },
+    'ot_prise_en_charge': {
+      en_panne: ['en_maintenance'],
+    },
+    'ot_cloture': {
+      en_maintenance: ['operationnel'],
+    },
+  };
+
+  // Règles de transition : statutActuel → nouveauStatut → { autorise, motif }
+  const REGLES_TRANSITION = {
+    operationnel: {
+      en_panne: {
+        autorise: false,
+        motif: 'Un équipement opérationnel ne peut pas passer directement en panne. Créer un ordre de travail curatif.'
+      },
+      en_maintenance: {
+        autorise: false,
+        motif: 'Un équipement opérationnel ne peut pas passer directement en maintenance. Prendre en charge un ordre de travail curatif.'
+      },
+      arret: { autorise: true },
+      operationnel: { autorise: true }
+    },
+    en_panne: {
+      en_maintenance: {
+        autorise: false,
+        motif: 'Un équipement en panne ne peut pas passer directement en maintenance. Prendre en charge un ordre de travail curatif.'
+      },
+      operationnel: {
+        autorise: false,
+        motif: 'Un équipement en panne ne peut pas repasser directement opérationnel. Clôturer l\'ordre de travail en cours.'
+      },
+      arret: {
+        autorise: false,
+        motif: 'Un équipement en panne ne peut pas être arrêté. Clôturer d\'abord l\'ordre de travail curatif.'
+      },
+      en_panne: { autorise: true }
+    },
+    en_maintenance: {
+      en_panne: {
+        autorise: false,
+        motif: 'Un équipement en maintenance ne peut pas repasser en panne. Clôturer l\'ordre de travail en cours.'
+      },
+      operationnel: {
+        autorise: false,
+        motif: 'Un équipement en maintenance ne peut pas repasser opérationnel directement. Clôturer l\'ordre de travail en cours.'
+      },
+      arret: {
+        autorise: false,
+        motif: 'Un équipement en maintenance ne peut pas être arrêté. Clôturer d\'abord l\'ordre de travail en cours.'
+      },
+      en_maintenance: { autorise: true }
+    },
+    arret: {
+      operationnel: { autorise: true },
+      en_panne: {
+        autorise: false,
+        motif: 'Un équipement arrêté ne peut pas passer en panne. Le remettre en service d\'abord.'
+      },
+      en_maintenance: {
+        autorise: false,
+        motif: 'Un équipement arrêté ne peut pas passer en maintenance. Le remettre en service d\'abord.'
+      },
+      arret: { autorise: true }
+    }
+  };
+
+  /**
+   * Vérifie si une transition de statut est autorisée.
+   * Retourne { autorise: boolean, motif?: string }.
+   * Les transitions arret → operationnel restent sous réserve d'une vérification OT bloquant côté route.
+   * @param {string} statutActuel - Statut actuel de l'équipement
+   * @param {string} nouveauStatut - Statut cible
+   * @param {string} [contexte] - Contexte métier optionnel ('ot_creation_curatif', 'ot_prise_en_charge', 'ot_cloture')
+   */
+  equipementSchema.statics.peutPasserEn = function (statutActuel, nouveauStatut, contexte) {
+    if (!statutActuel || !nouveauStatut) {
+      return { autorise: false, motif: 'Statut actuel et nouveau statut sont requis.' };
+    }
+    if (!STATUTS_EQUIPEMENT.includes(statutActuel)) {
+      return { autorise: false, motif: `Statut actuel inconnu : ${statutActuel}.` };
+    }
+    if (!STATUTS_EQUIPEMENT.includes(nouveauStatut)) {
+      return { autorise: false, motif: `Statut cible inconnu : ${nouveauStatut}.` };
+    }
+
+    // Vérifier si le contexte autorise cette transition (ex: création OT curatif, prise en charge, clôture)
+    if (contexte && CONTEXTES_LEGITIMES[contexte] && CONTEXTES_LEGITIMES[contexte][statutActuel]?.includes(nouveauStatut)) {
+      return { autorise: true };
+    }
+
+    const lignes = REGLES_TRANSITION[statutActuel];
+    if (!lignes) {
+      return { autorise: false, motif: `Aucune règle de transition définie pour ${statutActuel}.` };
+    }
+    const regle = lignes[nouveauStatut];
+    if (!regle) {
+      return { autorise: false, motif: `Transition vers ${nouveauStatut} non définie depuis ${statutActuel}.` };
+    }
+    return regle;
+  };
+
+  /**
+   * Alias explicite de peutPasserEn, destiné à verrouiller un changement de statut
+   * avant qu'il ne soit appliqué (gardes métier).
+   */
+  equipementSchema.statics.verrouillerChangementStatut = function (statutActuel, nouveauStatut) {
+    return this.peutPasserEn(statutActuel, nouveauStatut);
+  };
+
+  equipementSchema.set('toJSON', { virtuals: true });
+  equipementSchema.set('toObject', { virtuals: true });
+
+  const EquipementModel = mongoose.model('Equipement', equipementSchema);
+  EquipementModel.STATUTS_EQUIPEMENT = STATUTS_EQUIPEMENT;
+  module.exports = EquipementModel;
